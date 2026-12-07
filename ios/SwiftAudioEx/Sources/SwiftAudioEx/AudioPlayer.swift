@@ -42,7 +42,7 @@ public class AudioPlayer: AVPlayerWrapperDelegate {
     
     public let nowPlayingInfoController: NowPlayingInfoControllerProtocol
     public let remoteCommandController: RemoteCommandController
-    public let event = EventHolder()
+    public weak var eventListener: AudioPlayerEventListener?
 
     private(set) var currentItem: AudioItem?
     // as audioplayer does NOT hold queue information, the crossfading audioItem needs to be
@@ -298,7 +298,7 @@ public class AudioPlayer: AVPlayerWrapperDelegate {
         let wasActive = wrapper.playbackActive
         wrapper.stop()
         if (wasActive) {
-            event.playbackEnd.emit(data: .playerStopped)
+            emit { $0.onPlaybackEnd(.playerStopped) }
         }
     }
 
@@ -391,7 +391,7 @@ public class AudioPlayer: AVPlayerWrapperDelegate {
         wrapper.unload()
         nowPlayingInfoController.clear()
         if (playbackWasActive) {
-            event.playbackEnd.emit(data: .cleared)
+            emit { $0.onPlaybackEnd(.cleared) }
         }
     }
 
@@ -438,47 +438,47 @@ public class AudioPlayer: AVPlayerWrapperDelegate {
             }
         default: break
         }
-        event.stateChange.emit(data: state)
+        emit { $0.onStateChange(state) }
     }
 
     func AVWrapper(secondsElapsed seconds: Double) {
-        event.secondElapse.emit(data: seconds)
+        emit { $0.onSecondElapse(seconds) }
     }
 
     func AVWrapper(failedWithError error: Error?) {
-        event.fail.emit(data: error)
-        event.playbackEnd.emit(data: .failed)
+        emit { $0.onFail(error) }
+        emit { $0.onPlaybackEnd(.failed) }
     }
 
     func AVWrapper(seekTo seconds: Double, didFinish: Bool) {
         if automaticallyUpdateNowPlayingInfo {
             setNowPlayingCurrentTime(seconds: Double(seconds))
         }
-        event.seek.emit(data: (seconds, didFinish))
+        emit { $0.onSeek(seconds: seconds, didFinish: didFinish) }
     }
 
     func AVWrapper(didUpdateDuration duration: Double) {
-        event.updateDuration.emit(data: duration)
+        emit { $0.onUpdateDuration(duration) }
     }
     
     func AVWrapper(didReceiveCommonMetadata metadata: [AVMetadataItem]) {
-        event.receiveCommonMetadata.emit(data: metadata)
+        emit { $0.onReceiveCommonMetadata(metadata) }
     }
     
     func AVWrapper(didReceiveChapterMetadata metadata: [AVTimedMetadataGroup]) {
-        event.receiveChapterMetadata.emit(data: metadata)
+        emit { $0.onReceiveChapterMetadata(metadata) }
     }
     
     func AVWrapper(didReceiveTimedMetadata metadata: [AVTimedMetadataGroup]) {
-        event.receiveTimedMetadata.emit(data: metadata)
+        emit { $0.onReceiveTimedMetadata(metadata) }
     }
 
     func AVWrapper(didChangePlayWhenReady playWhenReady: Bool) {
-        event.playWhenReadyChange.emit(data: playWhenReady)
+        emit { $0.onPlayWhenReadyChange(playWhenReady) }
     }
     
     func AVWrapperItemDidPlayToEndTime() {
-        event.playbackEnd.emit(data: .playedUntilEnd)
+        emit { $0.onPlaybackEnd(.playedUntilEnd) }
         wrapper.state = .ended
     }
 
@@ -491,6 +491,13 @@ public class AudioPlayer: AVPlayerWrapperDelegate {
     }
     
     func AVWrapperDidRecreateAVPlayer() {
-        event.didRecreateAVPlayer.emit(data: ())
+        emit { $0.onDidRecreateAVPlayer() }
+    }
+
+    internal func emit(_ block: @escaping (AudioPlayerEventListener) -> Void) {
+        guard let listener = eventListener else { return }
+        DispatchQueue.main.async {
+            block(listener)
+        }
     }
 }

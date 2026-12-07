@@ -37,15 +37,8 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
     public override init() {
         super.init()
         audioSessionController.delegate = self
-        player.playWhenReady = false;
-        player.event.receiveChapterMetadata.addListener(self, handleAudioPlayerChapterMetadataReceived)
-        player.event.receiveTimedMetadata.addListener(self, handleAudioPlayerTimedMetadataReceived)
-        player.event.receiveCommonMetadata.addListener(self, handleAudioPlayerCommonMetadataReceived)
-        player.event.stateChange.addListener(self, handleAudioPlayerStateChange)
-        player.event.fail.addListener(self, handleAudioPlayerFailed)
-        player.event.currentItem.addListener(self, handleAudioPlayerCurrentItemChange)
-        player.event.secondElapse.addListener(self, handleAudioPlayerSecondElapse)
-        player.event.playWhenReadyChange.addListener(self, handlePlayWhenReadyChange)
+        player.playWhenReady = false
+        player.eventListener = self
     }
 
     deinit {
@@ -53,7 +46,13 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
     }
 
     private func emit(event: EventType, body: Any? = nil) {
-        delegate?.sendEvent(name: event.rawValue, body: body)
+        if Thread.isMainThread {
+            delegate?.sendEvent(name: event.rawValue, body: body)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.delegate?.sendEvent(name: event.rawValue, body: body)
+            }
+        }
     }
 
     // MARK: - AudioSessionControllerDelegate
@@ -763,7 +762,10 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
 
     // MARK: - QueuedAudioPlayer Event Handlers
 
-    func handleAudioPlayerStateChange(state: AVPlayerWrapperState) {
+}
+
+extension RNTrackPlayer: AudioPlayerEventListener {
+    public func onStateChange(_ state: AVPlayerWrapperState) {
         emit(event: EventType.PlaybackState, body: getPlaybackStateBodyKeyValues(state: state))
         if (state == .ended) {
             emit(event: EventType.PlaybackQueueEnded, body: [
@@ -773,17 +775,17 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
         }
     }
     
-    func handleAudioPlayerCommonMetadataReceived(metadata: [AVMetadataItem]) {
+    public func onReceiveCommonMetadata(_ metadata: [AVMetadataItem]) {
         let commonMetadata = MetadataAdapter.convertToCommonMetadata(metadata: metadata, skipRaw: true)
         emit(event: EventType.MetadataCommonReceived, body: ["metadata": commonMetadata])
     }
     
-    func handleAudioPlayerChapterMetadataReceived(metadata: [AVTimedMetadataGroup]) {
+    public func onReceiveChapterMetadata(_ metadata: [AVTimedMetadataGroup]) {
         let metadataItems = MetadataAdapter.convertToGroupedMetadata(metadataGroups: metadata);
         emit(event: EventType.MetadataChapterReceived, body:  ["metadata": metadataItems])
     }
 
-    func handleAudioPlayerTimedMetadataReceived(metadata: [AVTimedMetadataGroup]) {
+    public func onReceiveTimedMetadata(_ metadata: [AVTimedMetadataGroup]) {
         let metadataItems = MetadataAdapter.convertToGroupedMetadata(metadataGroups: metadata);
         emit(event: EventType.MetadataTimedReceived, body: ["metadata": metadataItems])
         
@@ -794,11 +796,11 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
         emit(event: EventType.PlaybackMetadataReceived, body: metadataItem)
     }
 
-    func handleAudioPlayerFailed(error: Error?) {
+    public func onFail(_ error: Error?) {
         emit(event: EventType.PlaybackError, body: ["error": error?.localizedDescription])
     }
 
-    func handleAudioPlayerCurrentItemChange(
+    public func onCurrentItemChanged(
         item: AudioItem?,
         index: Int?,
         lastItem: AudioItem?,
@@ -854,7 +856,7 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
         emit(event: EventType.PlaybackTrackChanged, body: b)
     }
 
-    func handleAudioPlayerSecondElapse(seconds: Double) {
+    public func onSecondElapse(_ seconds: Double) {
         // because you cannot prevent the `event.secondElapse` from firing
         // do not emit an event if `progressUpdateEventInterval` is nil
         // additionally, there are certain instances in which this event is emitted
@@ -872,7 +874,7 @@ public class RNTrackPlayer: NSObject, AudioSessionControllerDelegate {
         )
     }
 
-    func handlePlayWhenReadyChange(playWhenReady: Bool) {
+    public func onPlayWhenReadyChange(_ playWhenReady: Bool) {
         configureAudioSession();
         emit(
             event: EventType.PlaybackPlayWhenReadyChanged,

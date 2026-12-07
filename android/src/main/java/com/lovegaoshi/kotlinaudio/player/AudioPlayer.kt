@@ -21,7 +21,6 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import com.lovegaoshi.kotlinaudio.event.PlayerEventHolder
 import com.lovegaoshi.kotlinaudio.models.AudioItem
 import com.lovegaoshi.kotlinaudio.models.audioItem2MediaItem
 import com.lovegaoshi.kotlinaudio.models.AudioItemTransitionReason
@@ -66,7 +65,7 @@ abstract class AudioPlayer internal constructor(
     private var playerListener = PlayerListener()
     private val scope = MainScope()
     private var cache: SimpleCache? = null
-    val playerEventHolder = PlayerEventHolder()
+    var eventListener: PlayerEventListener = PlayerEventListener.NoOp
     private val focusListener = APMFocusListener()
     private val focusManager = FocusManager(context, listener=focusListener, options=options)
     var fftEmitter: (DoubleArray) -> Unit = { v -> Timber.tag("APMFFT").d("FFT emitted $v") }
@@ -83,7 +82,7 @@ abstract class AudioPlayer internal constructor(
         private set(value) {
             if (value != field) {
                 field = value
-                playerEventHolder.updateAudioPlayerState(value)
+                eventListener.onStateChange(value)
                 if (!options.handleAudioFocus) {
                     when (value) {
                         AudioPlayerState.IDLE,
@@ -238,7 +237,7 @@ abstract class AudioPlayer internal constructor(
         if (options.cacheSize > 0) {
             cache = Cache.initCache(context, options.cacheSize)
         }
-        playerEventHolder.updateAudioPlayerState(AudioPlayerState.IDLE)
+        eventListener.onStateChange(AudioPlayerState.IDLE)
         exoPlayer1 = initExoPlayer("APM-Player1")
         if (options.crossfade) { exoPlayer2 = initExoPlayer("APM-Player2") }
         exoPlayer = exoPlayer1
@@ -483,11 +482,13 @@ abstract class AudioPlayer internal constructor(
          * Called when there is metadata associated with the current playback time.
          */
         override fun onMetadata(metadata: Metadata) {
-            playerEventHolder.updateOnTimedMetadata(metadata)
+            val m = metadata
+            eventListener.onTimedMetadata(m)
         }
 
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-            playerEventHolder.updateOnCommonMetadata(mediaMetadata)
+            val m = mediaMetadata
+            eventListener.onCommonMetadata(m)
         }
 
         /**
@@ -503,37 +504,36 @@ abstract class AudioPlayer internal constructor(
             this@AudioPlayer.oldPosition = oldPosition.positionMs
 
             when (reason) {
-                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.AUTO(oldPosition.positionMs, newPosition.positionMs)
-                )
-                Player.DISCONTINUITY_REASON_SEEK -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.SEEK(oldPosition.positionMs, newPosition.positionMs)
-                )
-                Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.SEEK_FAILED(
-                        oldPosition.positionMs,
-                        newPosition.positionMs
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> eventListener.onPositionChanged(
+                        PositionChangedReason.AUTO(oldPosition.positionMs, newPosition.positionMs)
                     )
-                )
-                Player.DISCONTINUITY_REASON_REMOVE -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.QUEUE_CHANGED(
-                        oldPosition.positionMs,
-                        newPosition.positionMs
+                Player.DISCONTINUITY_REASON_SEEK -> eventListener.onPositionChanged(
+                        PositionChangedReason.SEEK(oldPosition.positionMs, newPosition.positionMs)
                     )
-                )
-                Player.DISCONTINUITY_REASON_SKIP -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.SKIPPED_PERIOD(
-                        oldPosition.positionMs,
-                        newPosition.positionMs
+                Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> eventListener.onPositionChanged(
+                        PositionChangedReason.SEEK_FAILED(
+                            oldPosition.positionMs,
+                            newPosition.positionMs
+                        )
                     )
-                )
-                Player.DISCONTINUITY_REASON_INTERNAL -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.UNKNOWN(oldPosition.positionMs, newPosition.positionMs)
-                )
-
-                Player.DISCONTINUITY_REASON_SILENCE_SKIP -> playerEventHolder.updatePositionChangedReason(
-                    PositionChangedReason.UNKNOWN(oldPosition.positionMs, newPosition.positionMs)
-                )
+                Player.DISCONTINUITY_REASON_REMOVE -> eventListener.onPositionChanged(
+                        PositionChangedReason.QUEUE_CHANGED(
+                            oldPosition.positionMs,
+                            newPosition.positionMs
+                        )
+                    )
+                Player.DISCONTINUITY_REASON_SKIP -> eventListener.onPositionChanged(
+                        PositionChangedReason.SKIPPED_PERIOD(
+                            oldPosition.positionMs,
+                            newPosition.positionMs
+                        )
+                    )
+                Player.DISCONTINUITY_REASON_INTERNAL -> eventListener.onPositionChanged(
+                        PositionChangedReason.UNKNOWN(oldPosition.positionMs, newPosition.positionMs)
+                    )
+                Player.DISCONTINUITY_REASON_SILENCE_SKIP -> eventListener.onPositionChanged(
+                        PositionChangedReason.UNKNOWN(oldPosition.positionMs, newPosition.positionMs)
+                    )
             }
         }
 
@@ -543,20 +543,14 @@ abstract class AudioPlayer internal constructor(
          * playlist becomes non-empty or empty as a consequence of a playlist change.
          */
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            when (reason) {
-                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> playerEventHolder.updateAudioItemTransition(
-                    AudioItemTransitionReason.AUTO(oldPosition)
-                )
-                Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> playerEventHolder.updateAudioItemTransition(
-                    AudioItemTransitionReason.QUEUE_CHANGED(oldPosition)
-                )
-                Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> playerEventHolder.updateAudioItemTransition(
-                    AudioItemTransitionReason.REPEAT(oldPosition)
-                )
-                Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> playerEventHolder.updateAudioItemTransition(
-                    AudioItemTransitionReason.SEEK_TO_ANOTHER_AUDIO_ITEM(oldPosition)
-                )
-            }
+            val transitionReason = when (reason) {
+                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> AudioItemTransitionReason.AUTO(oldPosition)
+                Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> AudioItemTransitionReason.QUEUE_CHANGED(oldPosition)
+                Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> AudioItemTransitionReason.REPEAT(oldPosition)
+                Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> AudioItemTransitionReason.SEEK_TO_ANOTHER_AUDIO_ITEM(oldPosition)
+                else -> null
+            } ?: return
+            eventListener.onAudioItemTransition(transitionReason)
         }
 
         /**
@@ -564,7 +558,8 @@ abstract class AudioPlayer internal constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val pausedBecauseReachedEnd = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
-            playerEventHolder.updatePlayWhenReadyChange(PlayWhenReadyChangeData(playWhenReady, pausedBecauseReachedEnd))
+            val data = PlayWhenReadyChangeData(playWhenReady, pausedBecauseReachedEnd)
+            eventListener.onPlayWhenReadyChange(data)
         }
 
         /**
@@ -631,9 +626,9 @@ abstract class AudioPlayer internal constructor(
                     .replace("_", "-"),
                 error.message
             )
-            playerEventHolder.updatePlaybackError(_playbackError)
             playbackError = _playbackError
             playerState = AudioPlayerState.ERROR
+            eventListener.onPlaybackError(_playbackError)
         }
     }
 
@@ -698,55 +693,49 @@ abstract class AudioPlayer internal constructor(
         }
 
         override fun play() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.PLAY)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.PLAY)
         }
 
         override fun pause() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.PAUSE)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.PAUSE)
         }
 
         override fun seekToNext() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.NEXT)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.NEXT)
         }
 
         override fun seekToNextMediaItem() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.NEXT)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.NEXT)
         }
 
         override fun seekToPrevious() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.PREVIOUS)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.PREVIOUS)
         }
 
         override fun seekToPreviousMediaItem() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.PREVIOUS)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.PREVIOUS)
         }
 
         override fun seekForward() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.FORWARD)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.FORWARD)
         }
 
         override fun seekBack() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.REWIND)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.REWIND)
         }
 
         override fun stop() {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(MediaSessionCallback.STOP)
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.STOP)
         }
 
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(
-                MediaSessionCallback.SEEK(
-                    positionMs
-                )
-            )
+            val pos = positionMs
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.SEEK(pos))
         }
 
         override fun seekTo(positionMs: Long) {
-            playerEventHolder.updateOnPlayerActionTriggeredExternally(
-                MediaSessionCallback.SEEK(
-                    positionMs
-                )
-            )
+            val pos = positionMs
+            eventListener.onPlayerActionTriggeredExternally(MediaSessionCallback.SEEK(pos))
         }
     }
 
