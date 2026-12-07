@@ -15,6 +15,14 @@ yarn
 cd ios && pod install && cd ..
 ```
 
+If you are using React Native's Swift Package Manager support (0.88+), you can
+convert the example app in place instead of running CocoaPods:
+
+```sh
+cd example
+npx react-native spm add --deintegrate
+```
+
 ## Library Development
 
 If you want to use the example project to work on features or bug fixes in

@@ -34,6 +34,9 @@
     "android/build.gradle.kts",
     "android/proguard-rules.txt",
     "*.podspec",
+    "Package.swift",
+    "spm-headers",
+    "spm-support/Imports.swift",
     "specs"
   ],
   "contributors": [
@@ -87,6 +90,9 @@
         "TrackPlayer": "NativeTrackPlayer"
       }
     }
+  },
+  "swiftpmConfig": {
+    "name": "react_native_track_player"
   },
   "peerDependencies": {
     "react": "*",

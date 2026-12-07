@@ -46,7 +46,28 @@ released you can install the `nightly` version which is an automatic release of
 
 iOS requires a few extra steps that are _not_ required for Android/Web.
 
-### Enable Swift Modules
+### Swift Package Manager
+
+React Native Track Player ships a `Package.swift`, so it works with React
+Native's Swift Package Manager integration (preview in React Native 0.88 and
+newer). Add the library to your app's SwiftPM setup with:
+
+```sh
+npx react-native spm
+```
+
+If your app still uses CocoaPods, run the conversion once instead:
+
+```sh
+npx react-native spm add --deintegrate
+```
+
+No `pod install` step is needed for React Native Track Player when your app
+uses SwiftPM.
+
+### CocoaPods
+
+Apps that still use CocoaPods remain supported through the bundled podspec.
 
 Because the iOS module uses Swift, if the user is using a standard react-native
 application they'll need to add support for Swift in the project. This can be
@@ -56,9 +77,7 @@ header.
 
 ![Importing Swift](https://i.imgur.com/CBqBcWs.png)
 
-### Pod Install
-
-You'll need to run a `pod install` in order to install the native iOS dependencies
+Then install the native iOS dependencies:
 
 ```sh
 cd ios && pod install

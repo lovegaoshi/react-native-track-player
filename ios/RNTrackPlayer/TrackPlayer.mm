@@ -1,9 +1,15 @@
 #import "TrackPlayer.h"
 
+#ifdef RNTP_SPM
+// SwiftPM builds the Swift sources as a separate target. Objective-C++ targets
+// import it as a Clang module, which exposes the generated Swift interface.
+@import react_native_track_player;
+#else
 #if __has_include("react_native_track_player-Swift.h")
 #import "react_native_track_player-Swift.h"
 #else
 #import "react_native_track_player/react_native_track_player-Swift.h"
+#endif
 #endif
 
 @interface NativeTrackPlayer () <RNTPDelegate>
