@@ -9,8 +9,8 @@ buildscript {
 
         // We use NDK 23 which has both M1 support and is the side-by-side NDK version from AGP.
 
-        set("ndkVersion", "27.1.12297006")
-        set("kotlinVersion", "2.2.20")
+        set("ndkVersion", "28.2.13676358")
+        set("kotlinVersion", "2.3.21")
     }
     repositories {
         mavenLocal()
