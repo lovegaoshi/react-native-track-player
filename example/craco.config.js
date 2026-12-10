@@ -22,17 +22,17 @@ module.exports = {
       ],
     },
     configure: (config) => {
-      // BEGIN: resolve react-native-vector-icons font files
+      // BEGIN: resolve @react-native-vector-icons/fontawesome6 font files
       config.resolve.extensions.push('.ttf');
       addBeforeLoader(config, loaderByName('url-loader'), {
         test: /\.ttf$/,
         loader: 'url-loader', // or directly file-loader
         include: path.resolve(
           __dirname,
-          'node_modules/react-native-vector-icons'
+          'node_modules/@react-native-vector-icons/fontawesome6'
         ),
       });
-      // END: resolve react-native-vector-icons font files
+      // END: resolve @react-native-vector-icons/fontawesome6 font files
 
       return config;
     },

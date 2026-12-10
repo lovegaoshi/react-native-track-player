@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, TouchableWithoutFeedback, View } from 'react-native';
 import TrackPlayer, { usePlaybackState } from 'react-native-track-player';
-import FontAwesome6 from 'react-native-vector-icons/FontAwesome6';
+import FontAwesome6 from '@react-native-vector-icons/fontawesome6/static';
 
 import { PlaybackError } from './PlaybackError';
 import { PlayPauseButton } from './PlayPauseButton';
@@ -15,23 +15,43 @@ export const PlayerControls: React.FC = () => {
     <View style={styles.container}>
       <View style={styles.row}>
         <TouchableWithoutFeedback onPress={performSkipToPrevious}>
-          <FontAwesome6 name={'backward'} size={30} color={'white'} />
+          <FontAwesome6
+            name={'backward'}
+            iconStyle="solid"
+            size={30}
+            color={'white'}
+          />
         </TouchableWithoutFeedback>
         <PlayPauseButton />
         <TouchableWithoutFeedback onPress={performSkipToNext}>
-          <FontAwesome6 name={'forward'} size={30} color={'white'} />
+          <FontAwesome6
+            name={'forward'}
+            iconStyle="solid"
+            size={30}
+            color={'white'}
+          />
         </TouchableWithoutFeedback>
       </View>
       <View style={styles.row}>
         <TouchableWithoutFeedback
           onPress={() => TrackPlayer.crossFadePrepare(false, 10)}
         >
-          <FontAwesome6 name={'rotate'} size={30} color={'white'} />
+          <FontAwesome6
+            name={'rotate'}
+            iconStyle="solid"
+            size={30}
+            color={'white'}
+          />
         </TouchableWithoutFeedback>
         <TouchableWithoutFeedback
           onPress={() => TrackPlayer.crossFade(2000, 20, 1, 0)}
         >
-          <FontAwesome6 name={'forward-fast'} size={30} color={'white'} />
+          <FontAwesome6
+            name={'forward-fast'}
+            iconStyle="solid"
+            size={30}
+            color={'white'}
+          />
         </TouchableWithoutFeedback>
       </View>
       <PlaybackError

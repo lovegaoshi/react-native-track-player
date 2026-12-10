@@ -6,7 +6,7 @@ import {
   View,
 } from 'react-native';
 import TrackPlayer, { useIsPlaying } from 'react-native-track-player';
-import FontAwesome6 from 'react-native-vector-icons/FontAwesome6';
+import FontAwesome6 from '@react-native-vector-icons/fontawesome6/static';
 
 export const PlayPauseButton: React.FC = () => {
   const { playing, bufferingDuringPlay } = useIsPlaying();
@@ -32,6 +32,7 @@ export const PlayPauseButton: React.FC = () => {
         >
           <FontAwesome6
             name={playing ? 'pause' : 'play'}
+            iconStyle="solid"
             size={48}
             color={'white'}
           />

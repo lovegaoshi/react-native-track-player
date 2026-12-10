@@ -145,15 +145,5 @@ dependencies {
     }
 }
 
-project.ext.set(
-    "vectoricons",
-    mapOf(
-        "iconFontNames" to listOf(
-            "FontAwesome6_Regular.ttf",
-            "FontAwesome6_Brands.ttf",
-            "FontAwesome6_Solid.ttf",
-        ),
-    ),
-)
-
-apply(from = file("../../node_modules/react-native-vector-icons/fonts.gradle"))
+// @react-native-vector-icons/fontawesome6 copies its fonts to assets via
+// its own Android library (autolinked), so no fonts.gradle wiring is needed.

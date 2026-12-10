@@ -8,14 +8,14 @@ import { PlaybackService } from './services';
 import 'mux.js';
 
 /******************************************
- * BEGIN: react-native-vector-icons import
+ * BEGIN: @react-native-vector-icons/fontawesome6 import
  ******************************************/
 // Generate required css
 // @ts-expect-error: ts doesn't like this for some reason
-import iconFont from 'react-native-vector-icons/Fonts/FontAwesome6_Solid.ttf';
+import iconFont from '@react-native-vector-icons/fontawesome6/fonts/FontAwesome6_Solid.ttf';
 const iconFontStyles = `@font-face {
   src: url(${iconFont});
-  font-family: FontAwesome6_Solid;
+  font-family: FontAwesome6Free-Solid;
 }`;
 
 // Create stylesheet
@@ -31,7 +31,7 @@ if ('styleSheet' in style) {
 // Inject stylesheet
 document.head.appendChild(style);
 /******************************************
- * END: react-native-vector-icons import
+ * END: @react-native-vector-icons/fontawesome6 import
  ******************************************/
 
 const appName = 'RNTP Example';
