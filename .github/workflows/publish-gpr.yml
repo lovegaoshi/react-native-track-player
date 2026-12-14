@@ -1,0 +1,120 @@
+name: Publish to GitHub Packages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  publish:
+    # Avoid loops when the workflow commits a version bump back to main
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # GITHUB_TOKEN is enough to push back to the same repo
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          registry-url: https://npm.pkg.github.com
+          scope: '@lovegaoshi'
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Determine version (bump minor if unchanged)
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CURRENT_VERSION=$(node -p "require('./package.json').version")
+          echo "Current package.json version: $CURRENT_VERSION"
+
+          # Validate semantic version format x.y.z
+          if ! [[ "$CURRENT_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Error: version '$CURRENT_VERSION' is not a plain semantic version (x.y.z)" >&2
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
+
+          VERSION_CHANGED="true"
+
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            PREV_VERSION=$(git show "${{ github.event.before }}:package.json" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version" 2>/dev/null || echo "")
+            echo "Previous package.json version: ${PREV_VERSION:-<none>}"
+            if [[ "$PREV_VERSION" == "$CURRENT_VERSION" ]]; then
+              VERSION_CHANGED="false"
+            fi
+          else
+            # For manual runs (or first push), treat as unchanged only if this exact version
+            # is already tagged. Otherwise respect the version in package.json.
+            if git rev-parse "v$CURRENT_VERSION" >/dev/null 2>&1; then
+              VERSION_CHANGED="false"
+            fi
+          fi
+
+          NEXT_VERSION="$CURRENT_VERSION"
+          if [[ "$VERSION_CHANGED" == "false" ]]; then
+            MINOR=$((MINOR + 1))
+            PATCH=0
+            NEXT_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+            echo "No version change detected. Bumping minor version: $CURRENT_VERSION -> $NEXT_VERSION"
+          else
+            echo "Version change detected (or new version). Using: $CURRENT_VERSION"
+          fi
+
+          echo "version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "changed=$VERSION_CHANGED" >> "$GITHUB_OUTPUT"
+
+      - name: Apply version bump
+        if: steps.version.outputs.changed == 'false'
+        run: |
+          npm version "${{ steps.version.outputs.version }}" --no-git-tag-version
+          git add package.json package-lock.json yarn.lock 2>/dev/null || true
+          git add package.json
+          git commit -m "chore(release): bump version to ${{ steps.version.outputs.version }} [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build
+        run: yarn build
+
+      - name: Prepare package name for GitHub Packages
+        id: pkgname
+        shell: bash
+        run: |
+          # GitHub Packages requires a scoped package name (@owner/name).
+          # Publish under the requested scope.
+          PUBLISH_NAME='@lovegaoshi/react-native-track-player'
+          echo "publish_name=$PUBLISH_NAME" >> "$GITHUB_OUTPUT"
+          echo "Publishing as: $PUBLISH_NAME"
+
+          # Temporarily rewrite package.json name for publishing to GPR.
+          node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json')); p.name='@lovegaoshi/react-native-track-player'; p.publishConfig={...(p.publishConfig||{}), registry:'https://npm.pkg.github.com'}; fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');"
+
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm publish
+
+      - name: Restore package.json (post-publish)
+        if: always()
+        run: git checkout -- package.json
