@@ -76,6 +76,8 @@ class MusicModule(reactContext: ReactApplicationContext) : NativeTrackPlayerSpec
                 val binder: MusicService.MusicBinder = service as MusicService.MusicBinder
                 musicService = binder.service
                 musicService.setupPlayer(playerOptions)
+                // HACK: was a previous media3 starting the service but now its lazy?
+                musicService.onStartCommand(null, 0, 0)
                 playerSetUpPromise?.resolve(null)
             }
 

@@ -186,8 +186,106 @@ class MusicService : HeadlessJsMediaService() {
     val playbackError
         get() = player.playbackError
 
-    val event
-        get() = player.playerEventHolder
+    private val playerEventListener = object : com.lovegaoshi.kotlinaudio.event.PlayerEventListener {
+        override fun onStateChange(state: AudioPlayerState) {
+            emit(MusicEvents.PLAYBACK_STATE, getPlayerStateBundle(state))
+            if (state == AudioPlayerState.ENDED && player.nextItem == null) {
+                emitQueueEndedEvent()
+            }
+        }
+
+        override fun onPlayWhenReadyChange(data: com.lovegaoshi.kotlinaudio.models.PlayWhenReadyChangeData) {
+            emit(MusicEvents.PLAYBACK_PLAY_WHEN_READY_CHANGED, Bundle().apply {
+                putBoolean("playWhenReady", data.playWhenReady)
+            })
+        }
+
+        override fun onPlaybackError(error: com.lovegaoshi.kotlinaudio.models.PlaybackError) {
+            emit(MusicEvents.PLAYBACK_ERROR, getPlaybackErrorBundle())
+        }
+
+        override fun onAudioItemTransition(reason: AudioItemTransitionReason?) {
+            if (reason !is AudioItemTransitionReason.REPEAT) {
+                emitPlaybackTrackChangedEvents(
+                    player.currentIndex,
+                    player.previousIndex,
+                    (reason?.oldPosition ?: 0).toSeconds()
+                )
+            }
+        }
+
+        override fun onCommonMetadata(metadata: androidx.media3.common.MediaMetadata) {
+            val data = MetadataAdapter.fromMediaMetadata(metadata)
+            emit(MusicEvents.METADATA_COMMON_RECEIVED, Bundle().apply {
+                putBundle(METADATA_PAYLOAD_KEY, data)
+            })
+        }
+
+        @androidx.annotation.OptIn(UnstableApi::class)
+        override fun onTimedMetadata(metadata: androidx.media3.common.Metadata) {
+            val data = MetadataAdapter.fromMetadata(metadata)
+            emit(MusicEvents.METADATA_TIMED_RECEIVED, Bundle().apply {
+                putParcelableArrayList(METADATA_PAYLOAD_KEY, ArrayList(data))
+            })
+
+            // TODO: Handle the different types of metadata and publish to new events
+            val meta = PlaybackMetadata.fromId3Metadata(metadata)
+                ?: PlaybackMetadata.fromIcy(metadata)
+                ?: PlaybackMetadata.fromVorbisComment(metadata)
+                ?: PlaybackMetadata.fromQuickTime(metadata)
+
+            if (meta != null) {
+                emit(MusicEvents.PLAYBACK_METADATA, Bundle().apply {
+                    putString("source", meta.source)
+                    putString("title", meta.title)
+                    putString("url", meta.url)
+                    putString("artist", meta.artist)
+                    putString("album", meta.album)
+                    putString("date", meta.date)
+                    putString("genre", meta.genre)
+                })
+            }
+        }
+
+        override fun onPlayerActionTriggeredExternally(callback: MediaSessionCallback) {
+            when (callback) {
+                is MediaSessionCallback.RATING -> {
+                    emit(MusicEvents.BUTTON_SET_RATING, Bundle().apply {
+                        setRating(this, "rating", callback.rating)
+                    })
+                }
+                is MediaSessionCallback.SEEK -> {
+                    emit(MusicEvents.BUTTON_SEEK_TO, Bundle().apply {
+                        putDouble("position", callback.positionMs.toSeconds())
+                    })
+                }
+                MediaSessionCallback.PLAY -> emit(MusicEvents.BUTTON_PLAY)
+                MediaSessionCallback.PAUSE -> emit(MusicEvents.BUTTON_PAUSE)
+                MediaSessionCallback.NEXT -> emit(MusicEvents.BUTTON_SKIP_NEXT)
+                MediaSessionCallback.PREVIOUS -> emit(MusicEvents.BUTTON_SKIP_PREVIOUS)
+                MediaSessionCallback.STOP -> emit(MusicEvents.BUTTON_STOP)
+                MediaSessionCallback.FORWARD -> {
+                    val interval = latestOptions?.getDouble(FORWARD_JUMP_INTERVAL_KEY, DEFAULT_JUMP_INTERVAL)
+                        ?: DEFAULT_JUMP_INTERVAL
+                    emit(MusicEvents.BUTTON_JUMP_FORWARD, Bundle().apply {
+                        putInt("interval", interval.toInt())
+                    })
+                }
+                MediaSessionCallback.REWIND -> {
+                    val interval = latestOptions?.getDouble(BACKWARD_JUMP_INTERVAL_KEY, DEFAULT_JUMP_INTERVAL)
+                        ?: DEFAULT_JUMP_INTERVAL
+                    emit(MusicEvents.BUTTON_JUMP_BACKWARD, Bundle().apply {
+                        putInt("interval", interval.toInt())
+                    })
+                }
+                is MediaSessionCallback.CUSTOMACTION -> {
+                    emit(MusicEvents.BUTTON_CUSTOM_ACTION, Bundle().apply {
+                        putString("customAction", callback.customAction)
+                    })
+                }
+            }
+        }
+    }
 
     var playWhenReady: Boolean
         get() = player.playWhenReady
@@ -247,14 +345,15 @@ class MusicService : HeadlessJsMediaService() {
             skipSilence = playerOptions?.getBoolean(SKIP_SILENCE) ?: false
         )
         player = QueuedAudioPlayer(this@MusicService, mPlayerOptions)
-        player.fftEmitter = {v -> emit(MusicEvents.FFT_UPDATED, Bundle().apply {
-            // pass the raw data: putDoubleArray("data", v)
-            putDoubleArray("data", v)
-
-        })}
+        player.fftEmitter = {v -> scope.launch {
+            emit(MusicEvents.FFT_UPDATED, Bundle().apply {
+                // pass the raw data: putDoubleArray("data", v)
+                putDoubleArray("data", v)
+            })
+        }}
         fakePlayer.release()
         mediaSession.player = player.player
-        observeEvents()
+        player.eventListener = playerEventListener
         playerOptions?.getDouble(CROP_SQUARE).let {
             coilBitmapLoader.cropSquare = it?.toInt() ?: CoilBitmapLoader.NO_CROP_SQUARE
         }
@@ -664,142 +763,6 @@ class MusicService : HeadlessJsMediaService() {
         return false
     }
 
-    @MainThread
-    private fun observeEvents() {
-        scope.launch {
-            event.stateChange.collect {
-                emit(MusicEvents.PLAYBACK_STATE, getPlayerStateBundle(it))
-
-                if (it == AudioPlayerState.ENDED && player.nextItem == null) {
-                    emitQueueEndedEvent()
-                }
-            }
-        }
-
-        scope.launch {
-            event.audioItemTransition.collect {
-                if (it !is AudioItemTransitionReason.REPEAT) {
-                    emitPlaybackTrackChangedEvents(
-                        player.currentIndex,
-                        player.previousIndex,
-                        (it?.oldPosition ?: 0).toSeconds()
-                    )
-                }
-            }
-        }
-
-        scope.launch {
-            event.onAudioFocusChanged.collect {
-                Bundle().apply {
-                    putBoolean(IS_FOCUS_LOSS_PERMANENT_KEY, it.isFocusLostPermanently)
-                    putBoolean(IS_PAUSED_KEY, it.isPaused)
-                    emit(MusicEvents.BUTTON_DUCK, this)
-                }
-            }
-        }
-
-        scope.launch {
-            event.onPlayerActionTriggeredExternally.collect {
-                when (it) {
-                    is MediaSessionCallback.RATING -> {
-                        Bundle().apply {
-                            setRating(this, "rating", it.rating)
-                            emit(MusicEvents.BUTTON_SET_RATING, this)
-                        }
-                    }
-                    is MediaSessionCallback.SEEK -> {
-                        Bundle().apply {
-                            putDouble("position", it.positionMs.toSeconds())
-                            emit(MusicEvents.BUTTON_SEEK_TO, this)
-                        }
-                    }
-                    MediaSessionCallback.PLAY -> emit(MusicEvents.BUTTON_PLAY)
-                    MediaSessionCallback.PAUSE -> emit(MusicEvents.BUTTON_PAUSE)
-                    MediaSessionCallback.NEXT -> emit(MusicEvents.BUTTON_SKIP_NEXT)
-                    MediaSessionCallback.PREVIOUS -> emit(MusicEvents.BUTTON_SKIP_PREVIOUS)
-                    MediaSessionCallback.STOP -> emit(MusicEvents.BUTTON_STOP)
-                    MediaSessionCallback.FORWARD -> {
-                        Bundle().apply {
-                            val interval = latestOptions?.getDouble(FORWARD_JUMP_INTERVAL_KEY, DEFAULT_JUMP_INTERVAL) ?:
-                            DEFAULT_JUMP_INTERVAL
-                            putInt("interval", interval.toInt())
-                            emit(MusicEvents.BUTTON_JUMP_FORWARD, this)
-                        }
-                    }
-                    MediaSessionCallback.REWIND -> {
-                        Bundle().apply {
-                            val interval = latestOptions?.getDouble(BACKWARD_JUMP_INTERVAL_KEY, DEFAULT_JUMP_INTERVAL) ?:
-                            DEFAULT_JUMP_INTERVAL
-                            putInt("interval", interval.toInt())
-                            emit(MusicEvents.BUTTON_JUMP_BACKWARD, this)
-                        }
-                    }
-
-                    is MediaSessionCallback.CUSTOMACTION -> {
-                        Bundle().apply {
-                            putString("customAction", it.customAction)
-                            emit(MusicEvents.BUTTON_CUSTOM_ACTION, this)
-                        }
-                    }
-                }
-            }
-        }
-
-        scope.launch {
-            event.onTimedMetadata.collect {
-                val data = MetadataAdapter.fromMetadata(it)
-                val bundle = Bundle().apply {
-                    putParcelableArrayList(METADATA_PAYLOAD_KEY, ArrayList(data))
-                }
-                emit(MusicEvents.METADATA_TIMED_RECEIVED, bundle)
-
-                // TODO: Handle the different types of metadata and publish to new events
-                val metadata = PlaybackMetadata.fromId3Metadata(it)
-                    ?: PlaybackMetadata.fromIcy(it)
-                    ?: PlaybackMetadata.fromVorbisComment(it)
-                    ?: PlaybackMetadata.fromQuickTime(it)
-
-                if (metadata != null) {
-                    Bundle().apply {
-                        putString("source", metadata.source)
-                        putString("title", metadata.title)
-                        putString("url", metadata.url)
-                        putString("artist", metadata.artist)
-                        putString("album", metadata.album)
-                        putString("date", metadata.date)
-                        putString("genre", metadata.genre)
-                        emit(MusicEvents.PLAYBACK_METADATA, this)
-                    }
-                }
-            }
-        }
-
-        scope.launch {
-            event.onCommonMetadata.collect {
-                val data = MetadataAdapter.fromMediaMetadata(it)
-                val bundle = Bundle().apply {
-                    putBundle(METADATA_PAYLOAD_KEY, data)
-                }
-                emit(MusicEvents.METADATA_COMMON_RECEIVED, bundle)
-            }
-        }
-
-        scope.launch {
-            event.playWhenReadyChange.collect {
-                Bundle().apply {
-                    putBoolean("playWhenReady", it.playWhenReady)
-                    emit(MusicEvents.PLAYBACK_PLAY_WHEN_READY_CHANGED, this)
-                }
-            }
-        }
-
-        scope.launch {
-            event.playbackError.collect {
-                emit(MusicEvents.PLAYBACK_ERROR, getPlaybackErrorBundle())
-            }
-        }
-    }
-
     private fun getPlaybackErrorBundle(): Bundle {
         val bundle = Bundle()
         val error = playbackError
@@ -813,9 +776,10 @@ class MusicService : HeadlessJsMediaService() {
     }
 
     @SuppressLint("VisibleForTests")
-    @MainThread
     fun emit(event: String, data: Bundle? = null) {
-        reactContext?.emitDeviceEvent(event, data?.let { Arguments.fromBundle(it) })
+        scope.launch {
+            reactContext?.emitDeviceEvent(event, data?.let { Arguments.fromBundle(it) })
+        }
     }
 
     @SuppressLint("VisibleForTests")

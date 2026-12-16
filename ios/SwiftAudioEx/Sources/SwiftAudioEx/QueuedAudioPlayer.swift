@@ -207,7 +207,7 @@ public class QueuedAudioPlayer: AudioPlayer, QueueManagerDelegate {
         let playbackWasActive = wrapper.playbackActive;
         _ = queue.next(wrap: repeatMode == .queue)
         if (playbackWasActive && lastIndex != currentIndex || repeatMode == .queue) {
-            event.playbackEnd.emit(data: .skippedToNext)
+            emit { $0.onPlaybackEnd(.skippedToNext) }
         }
     }
 
@@ -219,7 +219,7 @@ public class QueuedAudioPlayer: AudioPlayer, QueueManagerDelegate {
         let playbackWasActive = wrapper.playbackActive;
         _ = queue.previous(wrap: repeatMode == .queue)
         if (playbackWasActive && lastIndex != currentIndex || repeatMode == .queue) {
-            event.playbackEnd.emit(data: .skippedToPrevious)
+            emit { $0.onPlaybackEnd(.skippedToPrevious) }
         }
     }
 
@@ -248,7 +248,7 @@ public class QueuedAudioPlayer: AudioPlayer, QueueManagerDelegate {
             } else {
                 _ = try queue.jump(to: index)
             }
-            event.playbackEnd.emit(data: .jumpedToIndex)
+            emit { $0.onPlaybackEnd(.jumpedToIndex) }
         }
     }
 
@@ -285,7 +285,7 @@ public class QueuedAudioPlayer: AudioPlayer, QueueManagerDelegate {
     // MARK: - AVPlayerWrapperDelegate
 
     override func AVWrapperItemDidPlayToEndTime() {
-        event.playbackEnd.emit(data: .playedUntilEnd)
+        emit { $0.onPlaybackEnd(.playedUntilEnd) }
         if (repeatMode == .track) {
             self.pause()
 
@@ -302,15 +302,19 @@ public class QueuedAudioPlayer: AudioPlayer, QueueManagerDelegate {
 
     func emitCurrentItemEvent(lastPosition: Double = 0) {
         let currentItem = currentItem
-        event.currentItem.emit(
-            data: (
+        let index = currentIndex == -1 ? nil : currentIndex
+        let previousIndex = lastIndex == -1 ? nil : lastIndex
+        let position = lastPosition
+        let previousItem = lastItem
+        emit {
+            $0.onCurrentItemChanged(
                 item: currentItem,
-                index: currentIndex == -1 ? nil : currentIndex,
-                lastItem: lastItem,
-                lastIndex: lastIndex == -1 ? nil : lastIndex,
-                lastPosition: lastPosition
+                index: index,
+                lastItem: previousItem,
+                lastIndex: previousIndex,
+                lastPosition: position
             )
-        )
+        }
         lastItem = currentItem
         lastIndex = currentIndex
     }
