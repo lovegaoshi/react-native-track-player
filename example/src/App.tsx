@@ -13,13 +13,8 @@ import TrackPlayer, {
   AndroidAutoContentStyle,
 } from 'react-native-track-player';
 
-import {
-  PlayerControls,
-  Progress,
-  TrackInfo,
-  Visualizer,
-} from './components';
-import { QueueInitialTracksService, SetupService } from './services';
+import { PlayerControls, Progress, TrackInfo, Visualizer } from './components';
+import { SetupService } from './services';
 import DemoAndroidAutoHierarchy from './services/AndroidAutoHierarchy';
 
 export default function App() {
@@ -104,15 +99,11 @@ function useSetupPlayer() {
       TrackPlayer.setBrowseTree(DemoAndroidAutoHierarchy);
       TrackPlayer.setBrowseTreeStyle(
         AndroidAutoContentStyle.CategoryList,
-        AndroidAutoContentStyle.Grid
+        AndroidAutoContentStyle.Grid,
       );
       if (unmounted) return;
       setPlayerReady(true);
-      const queue = await TrackPlayer.getQueue();
       if (unmounted) return;
-      if (queue.length <= 0) {
-        await QueueInitialTracksService();
-      }
     })();
     return () => {
       unmounted = true;
