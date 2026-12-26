@@ -126,6 +126,11 @@ class Track: AudioItem, TimePitching, AssetOptionsProviding {
         var options: [String: Any] = [:]
         if let headers = headers {
             options["AVURLAssetHTTPHeaderFieldsKey"] = headers
+            if #available(iOS 17, *) {
+                if let mimeType = headers["mimeType"] as? String {
+                    options[AVURLAssetOverrideMIMETypeKey] = mimeType
+                }
+            }
         }
         if #available(iOS 16, *) {
             if let userAgent = userAgent {
