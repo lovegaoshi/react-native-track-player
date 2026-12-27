@@ -4,6 +4,8 @@ import type { TrackMetadataBase } from './TrackMetadataBase';
 
 export interface Track extends TrackMetadataBase {
   url: string;
+  /** (iOS only) Trusted HTTPS mirror to try once if the asset fails to load. Reuses the track headers. */
+  fallbackUrl?: string;
   type?: TrackType;
   /** The user agent HTTP header */
   userAgent?: string;

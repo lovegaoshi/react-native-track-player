@@ -21,6 +21,8 @@ public enum PlaybackEndedReason: String {
 }
 
 class AVPlayerWrapper: AVPlayerWrapperProtocol {
+    static let fallbackURLKey = "RNTPFallbackURL"
+
     // MARK: - Properties
     
     fileprivate var avPlayer = AVPlayer()
@@ -235,6 +237,8 @@ class AVPlayerWrapper: AVPlayerWrapperProtocol {
             clearCurrentItem()
         }
         if let url = url {
+            // Consume the mirror once, before passing the options to AVFoundation.
+            let fallbackURL = urlOptions?.removeValue(forKey: Self.fallbackURLKey) as? URL
             let pendingAsset = AVURLAsset(url: url, options: urlOptions)
             asset = pendingAsset
             state = .loading
@@ -275,6 +279,12 @@ class AVPlayerWrapper: AVPlayerWrapperProtocol {
                     for key in playableKeys {
                         var error: NSError?
                         let keyStatus = pendingAsset.statusOfValue(forKey: key, error: &error)
+                        if let fallbackURL = fallbackURL,
+                           keyStatus == .failed || (keyStatus == .loaded && !pendingAsset.isPlayable) {
+                            self.url = fallbackURL
+                            self.load()
+                            return
+                        }
                         switch keyStatus {
                         case .failed:
                             self.playbackFailed(error: AudioPlayerError.PlaybackError.failedToLoadKeyValue)
