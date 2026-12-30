@@ -12,6 +12,7 @@ import AVFoundation
 
 class Track: AudioItem, TimePitching, AssetOptionsProviding {
     let url: MediaURL
+    private let fallbackURL: URL?
 
     @objc var title: String?
     @objc var artist: String?
@@ -34,6 +35,7 @@ class Track: AudioItem, TimePitching, AssetOptionsProviding {
     init?(dictionary: [String: Any]) {
         guard let url = MediaURL(object: dictionary["url"]) else { return nil }
         self.url = url
+        self.fallbackURL = (dictionary["fallbackUrl"] as? String).flatMap { URL(string: $0) }
         self.headers = dictionary["headers"] as? [String: Any]
         self.userAgent = dictionary["userAgent"] as? String
         self.pitchAlgorithm = dictionary["pitchAlgorithm"] as? String
@@ -60,6 +62,8 @@ class Track: AudioItem, TimePitching, AssetOptionsProviding {
         self.isLiveStream = dictionary["isLiveStream"] as? Bool
 
         self.originalObject = self.originalObject.merging(dictionary) { (_, new) in new }
+        // Keep the signed mirror out of queue events.
+        originalObject.removeValue(forKey: "fallbackUrl")
     }
 
     // MARK: - AudioItem Protocol
@@ -123,14 +127,19 @@ class Track: AudioItem, TimePitching, AssetOptionsProviding {
     // MARK: - Authorizing Protocol
 
     func getAssetOptions() -> [String: Any] {
+        guard !url.value.isFileURL else { return [:] }
         var options: [String: Any] = [:]
-        if let headers = headers {
-            options["AVURLAssetHTTPHeaderFieldsKey"] = headers
-            if #available(iOS 17, *) {
-                if let mimeType = headers["mimeType"] as? String {
-                    options[AVURLAssetOverrideMIMETypeKey] = mimeType
-                }
+        if let mirror = fallbackURL, url.value.scheme == "https",
+           mirror.scheme == "https", mirror.host?.isEmpty == false,
+           mirror.user == nil, mirror.password == nil, mirror != url.value {
+            options[AVPlayerWrapper.fallbackURLKey] = mirror
+        }
+        if var headers = headers {
+            let mimeType = headers.removeValue(forKey: "mimeType") as? String
+            if #available(iOS 17, *), let mimeType = mimeType {
+                options[AVURLAssetOverrideMIMETypeKey] = mimeType
             }
+            options["AVURLAssetHTTPHeaderFieldsKey"] = headers
         }
         if #available(iOS 16, *) {
             if let userAgent = userAgent {
